@@ -1,0 +1,6 @@
+__pycache__/
+logs/
+yolo26n.pt
+*.zip
+*.csv
+.venv/

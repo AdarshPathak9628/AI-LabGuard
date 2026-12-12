@@ -1,0 +1,56 @@
+# AI LabGuard: Colab training cells. Run each cell in order in a Colab notebook (GPU on).
+
+# ===== Cell 1: install and GPU check =====
+!pip install -q -U ultralytics
+import ultralytics, torch
+print('Ultralytics:', ultralytics.__version__)
+print('GPU:', torch.cuda.is_available())  # True = GPU is on
+
+# ===== Cell 2: connect Drive and unzip =====
+from google.colab import drive
+drive.mount('/content/drive')
+ZIP_PATH = '/content/drive/MyDrive/AI LabGuard/lab_ppe.zip'
+!unzip -q "$ZIP_PATH" -d /content/lab_ppe
+!ls /content/lab_ppe
+
+# ===== Cell 3: fix paths in data.yaml =====
+import glob, yaml, os
+DATA_YAML = glob.glob('/content/lab_ppe/**/data.yaml', recursive=True)[0]
+root = os.path.dirname(DATA_YAML)
+cfg = yaml.safe_load(open(DATA_YAML))
+cfg['path'] = root
+cfg['train'] = 'train/images'
+cfg['val'] = 'valid/images' if os.path.exists(root + '/valid/images') else 'val/images'
+if os.path.exists(root + '/test/images'):
+    cfg['test'] = 'test/images'
+else:
+    cfg.pop('test', None)
+cfg.pop('roboflow', None)
+yaml.safe_dump(cfg, open(DATA_YAML, 'w'))
+print('YAML:', DATA_YAML)
+print('Classes:', cfg['names'])
+for s in ['train', 'valid', 'val', 'test']:
+    p = root + '/' + s + '/images'
+    if os.path.exists(p):
+        print(s, 'images:', len(os.listdir(p)))
+
+# ===== Cell 4: pilot training (10 epochs) =====
+from ultralytics import YOLO
+model = YOLO('yolo26n.pt')
+model.train(data=DATA_YAML, epochs=10, imgsz=640, batch=16, patience=5,
+            project='/content/AI_LabGuard', name='lab_pilot')
+
+# ===== Cell 5: full training (40 epochs) =====
+model = YOLO('yolo26n.pt')
+model.train(data=DATA_YAML, epochs=40, imgsz=640, batch=16, patience=10,
+            project='/content/AI_LabGuard', name='lab_final')
+
+# ===== Cell 6: test, save to Drive, download =====
+best = YOLO('/content/AI_LabGuard/lab_final/weights/best.pt')
+m = best.val(data=DATA_YAML, split='test')
+print('Test mAP50:', m.box.map50)
+print('Test mAP50-95:', m.box.map)
+print('Per class mAP50:', dict(zip(best.names.values(), m.box.ap50)))
+!cp /content/AI_LabGuard/lab_final/weights/best.pt "/content/drive/MyDrive/AI LabGuard/lab_best.pt"
+from google.colab import files
+files.download('/content/AI_LabGuard/lab_final/weights/best.pt')
